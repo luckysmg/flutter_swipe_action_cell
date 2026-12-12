@@ -7,6 +7,7 @@ const _rowKey = ValueKey('item-1');
 Widget _buildList(
   SwipeActionController? controller, {
   VoidCallback? beforeBuildingList,
+  VoidCallback? onTap,
 }) {
   return MaterialApp(
     home: Scaffold(
@@ -21,7 +22,10 @@ Widget _buildList(
               trailingActions: [
                 SwipeAction(onTap: (_) {}, title: 'Action'),
               ],
-              child: const ListTile(title: Text('Item 1')),
+              child: GestureDetector(
+                onTap: onTap,
+                child: const ListTile(title: Text('Item 1')),
+              ),
             ),
         ]);
       }),
@@ -117,6 +121,9 @@ void main() {
       await tester.pumpWidget(_buildList(replacement,
           beforeBuildingList:
               duringReplacement ? replacement.stopEditingMode : null));
+      final swapPosition = tester.getTopLeft(item);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(tester.getTopLeft(item).dx, lessThanOrEqualTo(swapPosition.dx));
       await tester.pumpAndSettle();
 
       expect(row.editing, isFalse);
@@ -125,6 +132,35 @@ void main() {
           hasLength(duringReplacement ? 1 : 0));
     });
   }
+
+  testWidgets('A pending slide cannot block the first tap after a swap.',
+      (tester) async {
+    final first = SwipeActionController();
+    final replacement = SwipeActionController();
+    addTearDown(first.dispose);
+    addTearDown(replacement.dispose);
+
+    await tester.pumpWidget(_buildList(first));
+    final item = find.text('Item 1');
+    final normalPosition = tester.getTopLeft(item);
+    first.openCellAt(index: 0, trailing: true);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 64));
+    first.startEditingMode();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 220));
+    first.stopEditingMode();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 32));
+
+    var taps = 0;
+    await tester.pumpWidget(_buildList(replacement, onTap: () => taps++));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(item), normalPosition);
+    expect(replacement.hasAnyOpenCell, isFalse);
+    await tester.tap(item);
+    expect(taps, 1);
+  });
 
   testWidgets('A queued edit event is ignored after the row is disposed.',
       (tester) async {

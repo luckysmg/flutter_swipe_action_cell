@@ -271,12 +271,18 @@ class SwipeActionCellState extends State<SwipeActionCell>
     _listenEvent();
   }
 
+  // A queued edit event can arrive after a rebuild already moved the content.
+  Offset get _contentOffset => editing && !editController.isAnimating
+      ? Offset(widget.editModeOffset, 0)
+      : currentOffset;
+
   void _startEditingWithAnim() {
+    final offsetBeforeReset = _contentOffset;
     lockAnim = true;
     editController.value = 0.0;
     lockAnim = false;
     animation =
-        Tween<double>(begin: currentOffset.dx, end: widget.editModeOffset)
+        Tween<double>(begin: offsetBeforeReset.dx, end: widget.editModeOffset)
             .animate(editCurvedAnim)
           ..addListener(() {
             if (lockAnim) return;
@@ -287,10 +293,11 @@ class SwipeActionCellState extends State<SwipeActionCell>
   }
 
   void _stopEditingWithAnim() {
+    final offsetBeforeReset = _contentOffset;
     lockAnim = true;
     editController.value = 0.0;
     lockAnim = false;
-    animation = Tween<double>(begin: widget.editModeOffset, end: 0)
+    animation = Tween<double>(begin: offsetBeforeReset.dx, end: 0)
         .animate(editCurvedAnim)
       ..addListener(() {
         if (lockAnim) return;
@@ -465,14 +472,14 @@ class SwipeActionCellState extends State<SwipeActionCell>
       _updateEditingModeSubscription();
     }
 
-    if (editing || editController.isAnimating || newController == null) {
+    if (editing ||
+        editController.isAnimating ||
+        newController == null ||
+        newController.isEditing.value) {
+      // A running slide can restore the old offset. Complete any pending close.
+      if (controller.isAnimating) controller.stop(canceled: false);
       editController.stop();
       currentOffset = Offset.zero;
-    }
-
-    if (newController?.isEditing.value ?? false) {
-      // The new controller may have entered edit mode before the swap.
-      SwipeActionStore.getInstance().setCellOpen(this, false);
     }
   }
 
@@ -863,9 +870,7 @@ class SwipeActionCellState extends State<SwipeActionCell>
         : const SizedBox();
 
     final Widget content = Transform.translate(
-      offset: editing && !editController.isAnimating
-          ? Offset(widget.editModeOffset, 0)
-          : currentOffset,
+      offset: _contentOffset,
       transformHitTests: false,
       child: SizedBox(
         width: double.infinity,
