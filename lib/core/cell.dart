@@ -394,16 +394,18 @@ class SwipeActionCellState extends State<SwipeActionCell>
       if (mounted) setState(() {});
     });
 
+    _updateEditingModeSubscription();
+  }
+
+  void _updateEditingModeSubscription() {
+    changeEditingModeSubscription?.cancel();
+    changeEditingModeSubscription = null;
     if (widget.controller == null) return;
+
     changeEditingModeSubscription = SwipeActionStore.getInstance()
         .bus
         .on<EditingModeEvent>()
         .listen((event) {
-      assert(
-          widget.controller != null,
-          "If you want to use edit mode,you must pass the "
-          "SwipeActionController to cell.\n"
-          "如果你要使用编辑模式必须给cell传入SwipeActionController");
       if (event.controller != widget.controller) {
         return;
       }
@@ -418,6 +420,7 @@ class SwipeActionCellState extends State<SwipeActionCell>
 
   @override
   void dispose() {
+    changeEditingModeSubscription?.cancel();
     SwipeActionStore.getInstance().setCellOpen(this, false);
     _removeScrollListener();
     openCurvedAnim.dispose();
@@ -430,7 +433,6 @@ class SwipeActionCellState extends State<SwipeActionCell>
     selectedSubscription?.cancel();
     otherCellOpenEventSubscription?.cancel();
     ignorePointerSubscription?.cancel();
-    changeEditingModeSubscription?.cancel();
     programOpenCellEventSubscription?.cancel();
     super.dispose();
   }
@@ -454,33 +456,23 @@ class SwipeActionCellState extends State<SwipeActionCell>
     _resetControllerWhenDidUpdate(oldWidget);
   }
 
-  /// It mainly deal with hot reload
   void _resetControllerWhenDidUpdate(SwipeActionCell oldWidget) {
-    if (oldWidget.controller != widget.controller) {
-      editing = false;
-      selected = false;
-      if (widget.controller == null) {
-        currentOffset = Offset.zero;
+    final newController = widget.controller;
+    if (oldWidget.controller == newController) return;
 
-        /// cancel event
-        changeEditingModeSubscription?.cancel();
-        setState(() {});
-      } else {
-        changeEditingModeSubscription = SwipeActionStore.getInstance()
-            .bus
-            .on<EditingModeEvent>()
-            .listen((event) {
-          assert(
-              widget.controller != null,
-              "If you want to use edit mode,you must pass the "
-              "SwipeActionController to cell.\n"
-              "如果你要使用编辑模式必须给cell传入SwipeActionController");
-          if (event.controller != widget.controller) {
-            return;
-          }
-          event.editing ? _startEditingWithAnim() : _stopEditingWithAnim();
-        });
-      }
+    // Keep the subscription across non-null swaps to preserve queued events.
+    if (oldWidget.controller == null || newController == null) {
+      _updateEditingModeSubscription();
+    }
+
+    if (editing || editController.isAnimating || newController == null) {
+      editController.stop();
+      currentOffset = Offset.zero;
+    }
+
+    if (newController?.isEditing.value ?? false) {
+      // The new controller may have entered edit mode before the swap.
+      SwipeActionStore.getInstance().setCellOpen(this, false);
     }
   }
 
