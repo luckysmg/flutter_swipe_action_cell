@@ -26,7 +26,7 @@ Alipay | Wechat |
 ##### install:
 
 ```yaml
-flutter_swipe_action_cell: ^3.1.9
+flutter_swipe_action_cell: ^3.2.0
 ```  
 
 ## 1.Preview：
