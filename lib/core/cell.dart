@@ -271,12 +271,18 @@ class SwipeActionCellState extends State<SwipeActionCell>
     _listenEvent();
   }
 
+  // A queued edit event can arrive after a rebuild already moved the content.
+  Offset get _contentOffset => editing && !editController.isAnimating
+      ? Offset(widget.editModeOffset, 0)
+      : currentOffset;
+
   void _startEditingWithAnim() {
+    final offsetBeforeReset = _contentOffset;
     lockAnim = true;
     editController.value = 0.0;
     lockAnim = false;
     animation =
-        Tween<double>(begin: currentOffset.dx, end: widget.editModeOffset)
+        Tween<double>(begin: offsetBeforeReset.dx, end: widget.editModeOffset)
             .animate(editCurvedAnim)
           ..addListener(() {
             if (lockAnim) return;
@@ -287,10 +293,11 @@ class SwipeActionCellState extends State<SwipeActionCell>
   }
 
   void _stopEditingWithAnim() {
+    final offsetBeforeReset = _contentOffset;
     lockAnim = true;
     editController.value = 0.0;
     lockAnim = false;
-    animation = Tween<double>(begin: widget.editModeOffset, end: 0)
+    animation = Tween<double>(begin: offsetBeforeReset.dx, end: 0)
         .animate(editCurvedAnim)
       ..addListener(() {
         if (lockAnim) return;
@@ -394,16 +401,18 @@ class SwipeActionCellState extends State<SwipeActionCell>
       if (mounted) setState(() {});
     });
 
+    _updateEditingModeSubscription();
+  }
+
+  void _updateEditingModeSubscription() {
+    changeEditingModeSubscription?.cancel();
+    changeEditingModeSubscription = null;
     if (widget.controller == null) return;
+
     changeEditingModeSubscription = SwipeActionStore.getInstance()
         .bus
         .on<EditingModeEvent>()
         .listen((event) {
-      assert(
-          widget.controller != null,
-          "If you want to use edit mode,you must pass the "
-          "SwipeActionController to cell.\n"
-          "如果你要使用编辑模式必须给cell传入SwipeActionController");
       if (event.controller != widget.controller) {
         return;
       }
@@ -418,6 +427,7 @@ class SwipeActionCellState extends State<SwipeActionCell>
 
   @override
   void dispose() {
+    changeEditingModeSubscription?.cancel();
     SwipeActionStore.getInstance().setCellOpen(this, false);
     _removeScrollListener();
     openCurvedAnim.dispose();
@@ -430,7 +440,6 @@ class SwipeActionCellState extends State<SwipeActionCell>
     selectedSubscription?.cancel();
     otherCellOpenEventSubscription?.cancel();
     ignorePointerSubscription?.cancel();
-    changeEditingModeSubscription?.cancel();
     programOpenCellEventSubscription?.cancel();
     super.dispose();
   }
@@ -454,33 +463,23 @@ class SwipeActionCellState extends State<SwipeActionCell>
     _resetControllerWhenDidUpdate(oldWidget);
   }
 
-  /// It mainly deal with hot reload
   void _resetControllerWhenDidUpdate(SwipeActionCell oldWidget) {
-    if (oldWidget.controller != widget.controller) {
-      editing = false;
-      selected = false;
-      if (widget.controller == null) {
-        currentOffset = Offset.zero;
+    final newController = widget.controller;
+    if (oldWidget.controller == newController) return;
 
-        /// cancel event
-        changeEditingModeSubscription?.cancel();
-        setState(() {});
-      } else {
-        changeEditingModeSubscription = SwipeActionStore.getInstance()
-            .bus
-            .on<EditingModeEvent>()
-            .listen((event) {
-          assert(
-              widget.controller != null,
-              "If you want to use edit mode,you must pass the "
-              "SwipeActionController to cell.\n"
-              "如果你要使用编辑模式必须给cell传入SwipeActionController");
-          if (event.controller != widget.controller) {
-            return;
-          }
-          event.editing ? _startEditingWithAnim() : _stopEditingWithAnim();
-        });
-      }
+    // Keep the subscription across non-null swaps to preserve queued events.
+    if (oldWidget.controller == null || newController == null) {
+      _updateEditingModeSubscription();
+    }
+
+    if (editing ||
+        editController.isAnimating ||
+        newController == null ||
+        newController.isEditing.value) {
+      // A running slide can restore the old offset. Complete any pending close.
+      if (controller.isAnimating) controller.stop(canceled: false);
+      editController.stop();
+      currentOffset = Offset.zero;
     }
   }
 
@@ -871,9 +870,7 @@ class SwipeActionCellState extends State<SwipeActionCell>
         : const SizedBox();
 
     final Widget content = Transform.translate(
-      offset: editing && !editController.isAnimating
-          ? Offset(widget.editModeOffset, 0)
-          : currentOffset,
+      offset: _contentOffset,
       transformHitTests: false,
       child: SizedBox(
         width: double.infinity,
